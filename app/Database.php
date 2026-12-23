@@ -151,4 +151,163 @@ function db_init_schema(PDO $pdo): void
     // Valeur par défaut du message de suspension
     $stmt = $pdo->prepare("INSERT OR IGNORE INTO settings (cle, valeur) VALUES ('message_suspension_global', ?)");
     $stmt->execute(["Votre établissement est temporairement suspendu. Veuillez contacter l'administration."]);
+
+    // ============================================================
+    // TABLES PLATEFORME 2 (Espace Administration École)
+    // ============================================================
+
+    // Enrichissement de la table classes (frais mensuel)
+    $cols = $pdo->query("PRAGMA table_info(classes)")->fetchAll();
+    $hasFrais = false;
+    foreach ($cols as $c) {
+        if ($c['name'] === 'frais_mensuel') { $hasFrais = true; break; }
+    }
+    if (!$hasFrais) {
+        $pdo->exec("ALTER TABLE classes ADD COLUMN frais_mensuel INTEGER NOT NULL DEFAULT 0");
+    }
+
+    // Enrichissement de la table eleves
+    $colsEl = $pdo->query("PRAGMA table_info(eleves)")->fetchAll();
+    $existingCols = array_column($colsEl, 'name');
+    if (!in_array('date_naissance', $existingCols)) {
+        $pdo->exec("ALTER TABLE eleves ADD COLUMN date_naissance TEXT");
+    }
+    if (!in_array('sexe', $existingCols)) {
+        $pdo->exec("ALTER TABLE eleves ADD COLUMN sexe TEXT");
+    }
+    if (!in_array('classe_id', $existingCols)) {
+        $pdo->exec("ALTER TABLE eleves ADD COLUMN classe_id INTEGER");
+    }
+    if (!in_array('identifiant_eleve', $existingCols)) {
+        $pdo->exec("ALTER TABLE eleves ADD COLUMN identifiant_eleve TEXT");
+    }
+    if (!in_array('pin_eleve', $existingCols)) {
+        $pdo->exec("ALTER TABLE eleves ADD COLUMN pin_eleve TEXT");
+    }
+    if (!in_array('identifiant_parent', $existingCols)) {
+        $pdo->exec("ALTER TABLE eleves ADD COLUMN identifiant_parent TEXT");
+    }
+    if (!in_array('pin_parent', $existingCols)) {
+        $pdo->exec("ALTER TABLE eleves ADD COLUMN pin_parent TEXT");
+    }
+    if (!in_array('adresse', $existingCols)) {
+        $pdo->exec("ALTER TABLE eleves ADD COLUMN adresse TEXT");
+    }
+    if (!in_array('contact_proche', $existingCols)) {
+        $pdo->exec("ALTER TABLE eleves ADD COLUMN contact_proche TEXT");
+    }
+
+    // Matières
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS matieres (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            classe_id INTEGER,
+            nom TEXT NOT NULL,
+            coefficient INTEGER NOT NULL DEFAULT 1,
+            FOREIGN KEY (etablissement_id) REFERENCES etablissements(id),
+            FOREIGN KEY (classe_id) REFERENCES classes(id)
+        );
+    ");
+
+    // Écolages (paiements mensuels)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS ecolages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            eleve_id INTEGER NOT NULL,
+            mois TEXT NOT NULL,
+            annee_scolaire TEXT NOT NULL,
+            montant INTEGER NOT NULL,
+            mode_paiement TEXT NOT NULL,
+            numero_recu TEXT NOT NULL,
+            date_paiement TEXT NOT NULL,
+            encaisse_par INTEGER NOT NULL,
+            FOREIGN KEY (etablissement_id) REFERENCES etablissements(id),
+            FOREIGN KEY (eleve_id) REFERENCES eleves(id),
+            FOREIGN KEY (encaisse_par) REFERENCES users(id)
+        );
+    ");
+
+    // Notes
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            eleve_id INTEGER NOT NULL,
+            matiere_id INTEGER NOT NULL,
+            note REAL NOT NULL,
+            type_eval TEXT NOT NULL,
+            saisie_par INTEGER,
+            date_saisie TEXT NOT NULL,
+            FOREIGN KEY (etablissement_id) REFERENCES etablissements(id),
+            FOREIGN KEY (eleve_id) REFERENCES eleves(id),
+            FOREIGN KEY (matiere_id) REFERENCES matieres(id)
+        );
+    ");
+
+    // Absences et retards élèves
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS absences (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            eleve_id INTEGER NOT NULL,
+            type TEXT NOT NULL,
+            date_absence TEXT NOT NULL,
+            motif TEXT,
+            enregistre_par INTEGER,
+            FOREIGN KEY (etablissement_id) REFERENCES etablissements(id),
+            FOREIGN KEY (eleve_id) REFERENCES eleves(id)
+        );
+    ");
+
+    // Pointage des enseignants
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS pointage_profs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            prof_identifiant TEXT NOT NULL,
+            date_pointage TEXT NOT NULL,
+            heure_arrivee TEXT,
+            cours_assure TEXT,
+            statut TEXT NOT NULL DEFAULT 'PRESENT',
+            enregistre_par INTEGER,
+            FOREIGN KEY (etablissement_id) REFERENCES etablissements(id)
+        );
+    ");
+
+    // Emploi du temps
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS emploi_du_temps (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            classe_id INTEGER NOT NULL,
+            jour TEXT NOT NULL,
+            creneau TEXT NOT NULL,
+            matiere TEXT NOT NULL,
+            professeur TEXT,
+            salle TEXT,
+            FOREIGN KEY (etablissement_id) REFERENCES etablissements(id),
+            FOREIGN KEY (classe_id) REFERENCES classes(id)
+        );
+    ");
+
+    // Journal d'audit (anti-fraude)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER,
+            user_id INTEGER,
+            action TEXT NOT NULL,
+            details TEXT,
+            created_at TEXT NOT NULL
+        );
+    ");
+
+    // Cachet numérique de l'école
+    $colsEtab = $pdo->query("PRAGMA table_info(etablissements)")->fetchAll();
+    $existingEtabCols = array_column($colsEtab, 'name');
+    if (!in_array('cachet_url', $existingEtabCols)) {
+        $pdo->exec("ALTER TABLE etablissements ADD COLUMN cachet_url TEXT");
+    }
 }
