@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../app/Auth2.php';
 require_once __DIR__ . '/../app/Ecole.php';
+require_once __DIR__ . '/../../app/Support.php';
+require_once __DIR__ . '/../../app/Etablissement.php';
 
 $user = auth2_require();
 if (!in_array($user['role'], ['ADM','SP'], true)) {
@@ -15,27 +17,38 @@ $etabId = (int)$user['etablissement_id'];
 $etab = auth2_etablissement($etabId);
 $classes = ecole_classes($etabId);
 $eleves = ecole_eleves($etabId);
+$supportActive = function_exists('support_is_active') && support_is_active();
 
 $flash = $_SESSION['p2_flash'] ?? null;
 unset($_SESSION['p2_flash']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
+
     if ($action === 'pointer_prof') {
         ecole_pointer_prof($etabId, (int)$user['id'], $_POST['prof_identifiant'] ?? '', $_POST['cours_assure'] ?? '', $_POST['statut'] ?? 'PRESENT');
         $_SESSION['p2_flash'] = ['type' => 'success', 'msg' => 'Pointage enregistré.'];
         header('Location: index.php?r=surveillance');
         exit;
     }
+
     if ($action === 'absence') {
         ecole_enregistrer_absence($etabId, (int)$user['id'], (int)($_POST['eleve_id'] ?? 0), $_POST['type'] ?? 'ABSENCE', $_POST['motif'] ?? null);
         $_SESSION['p2_flash'] = ['type' => 'success', 'msg' => 'Absence/retard enregistré.'];
         header('Location: index.php?r=surveillance');
         exit;
     }
+
     if ($action === 'creneau') {
         ecole_ajouter_creneau($etabId, (int)($_POST['classe_id'] ?? 0), $_POST['jour'] ?? '', $_POST['creneau'] ?? '', $_POST['matiere'] ?? '', $_POST['professeur'] ?? '', $_POST['salle'] ?? '');
         $_SESSION['p2_flash'] = ['type' => 'success', 'msg' => 'Créneau ajouté.'];
+        header('Location: index.php?r=surveillance');
+        exit;
+    }
+
+    if ($action === 'annuler_cours') {
+        ecole_annuler_cours($etabId, $_POST['prof_identifiant'] ?? '', (int)($_POST['edt_id'] ?? 0), $_POST['motif'] ?? '');
+        $_SESSION['p2_flash'] = ['type' => 'success', 'msg' => 'Cours annulé et signalé.'];
         header('Location: index.php?r=surveillance');
         exit;
     }
@@ -66,6 +79,7 @@ $nomEcole = $etab['nom'] ?? 'École';
         <nav class="sidebar-nav">
             <a class="side-link" href="index.php?r=dashboard">Tableau de bord</a>
             <a class="side-link active" href="index.php?r=surveillance">Surveillance & Pointage</a>
+            <a class="side-link" href="index.php?r=justifications">Justifications d'absence</a>
         </nav>
         <div class="sidebar-foot"><?= htmlspecialchars($user['identifiant']) ?> · <a href="index.php?r=logout" style="color:#fca5a5;">Déconnexion</a></div>
     </aside>
@@ -77,8 +91,14 @@ $nomEcole = $etab['nom'] ?? 'École';
         </header>
 
         <main class="container">
+            <?php if ($supportActive): ?>
+                <div class="alert alert-banner" style="background:#1d4ed8;color:#fff;border-color:#1d4ed8;">
+                    <strong>MODE SUPPORT</strong> — Les noms sont masqués.
+                </div>
+            <?php endif; ?>
+
             <?php if ($flash): ?>
-                <div class="alert alert-success"><?= htmlspecialchars($flash['msg']) ?></div>
+                <div class="alert alert-<?= $flash['type'] === 'error' ? 'error' : 'success' ?>"><?= htmlspecialchars($flash['msg']) ?></div>
             <?php endif; ?>
 
             <div class="card">
@@ -136,6 +156,19 @@ $nomEcole = $etab['nom'] ?? 'École';
                         <div class="field"><label class="label">Salle</label><input class="input" name="salle"></div>
                     </div>
                     <div class="form-actions"><button class="btn btn-outline btn-sm" type="submit">Ajouter au créneau</button></div>
+                </form>
+            </div>
+
+            <div class="card">
+                <h2>Annulation de cours</h2>
+                <form method="post" class="form">
+                    <input type="hidden" name="action" value="annuler_cours">
+                    <div class="form-grid">
+                        <div class="field"><label class="label">Identifiant prof</label><input class="input" name="prof_identifiant" required></div>
+                        <div class="field"><label class="label">Créneau ID (optionnel)</label><input class="input" type="number" name="edt_id"></div>
+                        <div class="field"><label class="label">Motif *</label><input class="input" name="motif" required placeholder="Ex: Maladie"></div>
+                    </div>
+                    <div class="form-actions"><button class="btn btn-warning btn-sm" type="submit">Annuler le cours</button></div>
                 </form>
             </div>
         </main>

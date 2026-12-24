@@ -151,6 +151,13 @@ if ($showRecovery) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Master — Connexion privée</title>
     <link rel="stylesheet" href="/style.css">
+    <link rel="manifest" href="/public/manifest.json">
+<meta name="theme-color" content="#1d4ed8">
+<script>
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/public/sw.js').catch(() => {});
+}
+</script>
 </head>
 <body class="auth-body">
 <div class="auth-card">
@@ -224,5 +231,33 @@ if ($showRecovery) {
         <p class="auth-note">Accès strictement réservé au SUPER_ADMIN.</p>
     <?php endif; ?>
 </div>
+<div id="pwa-install-banner">
+    <span>Installer l'application sur votre écran d'accueil ?</span>
+    <button id="pwa-install-btn">Installer</button>
+    <button class="close-x" id="pwa-close-btn">✕</button>
+</div>
+<script>
+let deferredPrompt;
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    const banner = document.getElementById('pwa-install-banner');
+    if (banner) banner.style.display = 'flex';
+});
+document.addEventListener('click', (e) => {
+    const banner = document.getElementById('pwa-install-banner');
+    if (!banner) return;
+    if (e.target.id === 'pwa-install-btn' && deferredPrompt) {
+        deferredPrompt.prompt();
+        deferredPrompt.userChoice.then(() => {
+            deferredPrompt = null;
+            banner.style.display = 'none';
+        });
+    }
+    if (e.target.id === 'pwa-close-btn') {
+        banner.style.display = 'none';
+    }
+});
+</script>
 </body>
 </html>

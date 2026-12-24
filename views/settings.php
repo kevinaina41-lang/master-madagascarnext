@@ -6,12 +6,34 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../app/Auth.php';
 require_once __DIR__ . '/../app/Database.php';
+require_once __DIR__ . '/../app/Etablissement.php';
 
 $user = auth_require_super_admin();
 $pdo = db();
 
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
+
+// Export CSV du journal financier
+if (isset($_GET['export']) && $_GET['export'] === 'csv') {
+    $rows = $pdo->query("
+        SELECT t.date_paiement, e.nom AS ecole, e.code_court, t.type, t.montant, t.reference
+        FROM transactions t
+        JOIN etablissements e ON e.id = t.etablissement_id
+        ORDER BY t.id DESC
+    ")->fetchAll();
+
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="journal_financier_' . date('Y-m-d') . '.csv"');
+    $out = fopen('php://output', 'w');
+    fputs($out, "\xEF\xBB\xBF"); // BOM UTF-8 pour Excel
+    fputcsv($out, ['Date', 'École', 'Code', 'Type', 'Montant (Ar)', 'Référence']);
+    foreach ($rows as $r) {
+        fputcsv($out, [$r['date_paiement'], $r['ecole'], $r['code_court'], $r['type'], $r['montant'], $r['reference']]);
+    }
+    fclose($out);
+    exit;
+}
 
 // Traitement des actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -73,6 +95,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Location: /?r=settings');
         exit;
     }
+
+    if ($action === 'reset_revenues') {
+        $pwd = $_POST['super_password'] ?? '';
+        if (etab_reset_revenues_with_password($pwd, (int)$user['id'])) {
+            $_SESSION['flash'] = ['type' => 'success', 'msg' => 'Journal financier réinitialisé.'];
+        } else {
+            $_SESSION['flash'] = ['type' => 'error', 'msg' => 'Mot de passe SUPER_ADMIN incorrect. Réinitialisation refusée.'];
+        }
+        header('Location: /?r=settings');
+        exit;
+    }
 }
 
 // Données à afficher
@@ -82,6 +115,12 @@ $transactions = $pdo->query("
     JOIN etablissements e ON e.id = t.etablissement_id
     ORDER BY t.id DESC
     LIMIT 100
+")->fetchAll();
+
+$contacts = $pdo->query("
+    SELECT nom, code_court, telephone, email_contact, adresse_contact, ville, quartier
+    FROM etablissements
+    ORDER BY nom ASC
 ")->fetchAll();
 
 $suspensionMsg = $pdo->query("SELECT valeur FROM settings WHERE cle = 'message_suspension_global'")->fetchColumn() ?: '';
@@ -131,9 +170,19 @@ $twoFaActive = (int)$user['two_factor_active'] === 1;
 
     <!-- Journal Financier -->
     <section class="card">
-        <div class="card-head">
-            <h2>Journal Financier</h2>
-            <span class="muted"><?= count($transactions) ?> transaction(s)</span>
+        <div class="card-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div>
+                <h2>Journal Financier</h2>
+                <span class="muted"><?= count($transactions) ?> transaction(s)</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a class="btn btn-outline btn-sm" href="/?r=settings&export=csv">Exporter en CSV</a>
+                <form method="post" class="inline-form" onsubmit="return confirm('Réinitialiser TOUT le journal financier ? Action irréversible.');">
+                    <input type="hidden" name="action" value="reset_revenues">
+                    <input class="input input-xs" type="password" name="super_password" placeholder="Mot de passe SUPER_ADMIN" required>
+                    <button class="btn btn-outline btn-xs" type="submit">Réinitialiser revenus</button>
+                </form>
+            </div>
         </div>
         <div class="table-wrap">
             <table class="table">
@@ -157,6 +206,44 @@ $twoFaActive = (int)$user['two_factor_active'] === 1;
                         <td><?= htmlspecialchars($t['type']) ?></td>
                         <td><?= number_format((int)$t['montant'], 0, ',', ' ') ?> Ar</td>
                         <td><?= htmlspecialchars($t['reference'] ?? '—') ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Carnet de contacts -->
+    <section class="card">
+        <div class="card-head">
+            <h2>Carnet de Contacts des Établissements</h2>
+            <span class="muted"><?= count($contacts) ?> école(s)</span>
+        </div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                <tr>
+                    <th>École</th>
+                    <th>Code</th>
+                    <th>Téléphone</th>
+                    <th>Email</th>
+                    <th>Adresse / Ville</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php if (empty($contacts)): ?>
+                    <tr><td colspan="5" class="empty">Aucun contact enregistré.</td></tr>
+                <?php endif; ?>
+                <?php foreach ($contacts as $c): ?>
+                    <tr>
+                        <td><strong><?= htmlspecialchars($c['nom']) ?></strong></td>
+                        <td><code class="code-chip"><?= htmlspecialchars($c['code_court']) ?></code></td>
+                        <td><?= htmlspecialchars($c['telephone'] ?? '—') ?></td>
+                        <td><?= htmlspecialchars($c['email_contact'] ?? '—') ?></td>
+                        <td>
+                            <?= htmlspecialchars($c['adresse_contact'] ?? '') ?>
+                            <?php if (!empty($c['ville'])): ?><br><span class="muted"><?= htmlspecialchars($c['ville']) ?><?= !empty($c['quartier']) ? ' — ' . htmlspecialchars($c['quartier']) : '' ?></span><?php endif; ?>
+                        </td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

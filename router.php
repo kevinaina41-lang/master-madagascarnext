@@ -1,7 +1,11 @@
 <?php
-// router.php — Permet de servir P3 et P2 sur le même port et de trouver les CSS
-
+// router.php — Permet de servir P3, P2 et P1 sur le même port
 $uri = urldecode(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
+
+// Si le fichier existe réellement (CSS, images, etc.), on le sert directement
+if ($uri !== '/' && file_exists(__DIR__ . $uri)) {
+    return false;
+}
 
 // Racine → Plateforme 3
 if ($uri === '/' || $uri === '/index.php') {
@@ -9,16 +13,11 @@ if ($uri === '/' || $uri === '/index.php') {
     return true;
 }
 
-// Si on demande /style.css (P3), on le sert depuis /public/style.css
+// Style de la P3
 if ($uri === '/style.css') {
     header('Content-Type: text/css');
     readfile(__DIR__ . '/public/style.css');
     return true;
-}
-
-// Fichiers réels (images, etc.)
-if ($uri !== '/' && file_exists(__DIR__ . $uri)) {
-    return false;
 }
 
 return false;

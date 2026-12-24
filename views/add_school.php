@@ -20,11 +20,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $ville = trim($_POST['ville'] ?? '');
     $quartier = trim($_POST['quartier'] ?? '');
     $telephone = trim($_POST['telephone'] ?? '');
-    $logoUrl = trim($_POST['logo_url'] ?? '');
+    $emailContact = trim($_POST['email_contact'] ?? '');
+    $adresseContact = trim($_POST['adresse_contact'] ?? '');
     $nomDirecteur = trim($_POST['nom_directeur'] ?? '');
     $dateExpiration = trim($_POST['date_expiration'] ?? '');
     $montantInitial = (int)($_POST['montant_initial'] ?? 0);
     $reference = trim($_POST['reference'] ?? '');
+
+    // Upload du logo (par fichier)
+    $logoUrl = null;
+    if (!empty($_FILES['logo_file']['tmp_name'])) {
+        $logoUrl = etab_upload_image($_FILES['logo_file'], 'logos');
+    }
 
     if ($nom === '' || $dateExpiration === '' || $nomDirecteur === '') {
         $erreur = 'Veuillez remplir les champs obligatoires (nom, directeur, date d\'expiration).';
@@ -38,7 +45,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'ville' => $ville,
                 'quartier' => $quartier,
                 'telephone' => $telephone,
-                'logo_url' => $logoUrl !== '' ? $logoUrl : null,
+                'email_contact' => $emailContact !== '' ? $emailContact : null,
+                'adresse_contact' => $adresseContact !== '' ? $adresseContact : null,
+                'logo_url' => $logoUrl,
                 'nom_directeur' => $nomDirecteur,
                 'date_expiration' => $dateExpiration,
                 'montant_initial' => $montantInitial,
@@ -101,7 +110,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
     <?php endif; ?>
 
-    <form method="post" class="card form-card">
+    <form method="post" class="card form-card" enctype="multipart/form-data">
         <h2>Identité de l'école</h2>
         <div class="form-grid">
             <div class="field">
@@ -125,8 +134,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <input class="input" type="text" name="telephone" placeholder="034 00 000 00">
             </div>
             <div class="field">
-                <label class="label">URL du Logo (PNG/JPG)</label>
-                <input class="input" type="url" name="logo_url" placeholder="https://.../logo.png">
+                <label class="label">Email de contact</label>
+                <input class="input" type="email" name="email_contact" placeholder="contact@ecole.mg">
+            </div>
+            <div class="field">
+                <label class="label">Adresse de contact (texte libre)</label>
+                <input class="input" type="text" name="adresse_contact" placeholder="Lot II B 12, Analakely">
+            </div>
+            <div class="field">
+                <label class="label">Logo de l'école (PNG / JPG)</label>
+                <input class="input" type="file" name="logo_file" accept="image/png,image/jpeg,image/webp">
             </div>
         </div>
 

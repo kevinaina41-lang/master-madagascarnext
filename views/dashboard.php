@@ -15,7 +15,7 @@ $etabs = etab_all();
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
 
-// Actions POST
+// Action POST
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     $etabId = (int)($_POST['etab_id'] ?? 0);
@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'prolonger' && $etabId > 0) {
         $montant = (int)($_POST['montant'] ?? 0);
         etab_prolonger_30j($etabId, $montant, $_POST['reference'] ?? null);
-        $_SESSION['flash'] = ['type' => 'success', 'msg' => "Établissement prolongé de 30 jours (paiement " . number_format($montant, 0, ',', ' ') . " Ar enregistré)."];
+        $_SESSION['flash'] = ['type' => 'success', 'msg' => "Établissement prolongé de 30 jours (" . number_format($montant, 0, ',', ' ') . " Ar enregistré)."];
         header('Location: /?r=dashboard');
         exit;
     }
@@ -37,7 +37,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'support' && $etabId > 0) {
         $sess = support_open_session((int)$user['id'], $etabId);
-        $_SESSION['flash'] = ['type' => 'success', 'msg' => "Session de support ouverte (valide 30 min). Lien : " . $sess['redirect_url']];
+        $_SESSION['flash'] = [
+            'type' => 'success',
+            'msg' => "Session de support ouverte (30 min). Ouvrir : <a href='" . htmlspecialchars($sess['redirect_url']) . "' target='_blank'>Accéder à l'espace Admin</a>"
+        ];
         header('Location: /?r=dashboard');
         exit;
     }
@@ -48,6 +51,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['flash'] = ['type' => 'success', 'msg' => "Nouveau mot de passe pour {$res['identifiant']} : {$res['password']}"];
         } else {
             $_SESSION['flash'] = ['type' => 'error', 'msg' => "Aucun compte ADM trouvé pour cet établissement."];
+        }
+        header('Location: /?r=dashboard');
+        exit;
+    }
+
+    if ($action === 'delete_etab' && $etabId > 0) {
+        $pwd = $_POST['super_password'] ?? '';
+        if (etab_delete_with_password($etabId, $pwd, (int)$user['id'])) {
+            $_SESSION['flash'] = ['type' => 'success', 'msg' => "Établissement supprimé définitivement."];
+        } else {
+            $_SESSION['flash'] = ['type' => 'error', 'msg' => "Mot de passe SUPER_ADMIN incorrect. Suppression refusée."];
+        }
+        header('Location: /?r=dashboard');
+        exit;
+    }
+
+    if ($action === 'reset_revenues') {
+        $pwd = $_POST['super_password'] ?? '';
+        if (etab_reset_revenues_with_password($pwd, (int)$user['id'])) {
+            $_SESSION['flash'] = ['type' => 'success', 'msg' => "Journal financier réinitialisé."];
+        } else {
+            $_SESSION['flash'] = ['type' => 'error', 'msg' => "Mot de passe SUPER_ADMIN incorrect. Réinitialisation refusée."];
         }
         header('Location: /?r=dashboard');
         exit;
@@ -82,13 +107,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <main class="container">
     <?php if ($flash): ?>
         <div class="alert alert-<?= $flash['type'] === 'error' ? 'error' : ($flash['type'] === 'success' ? 'success' : 'info') ?>">
-            <?= htmlspecialchars($flash['msg']) ?>
+            <?= $flash['msg'] ?>
         </div>
     <?php endif; ?>
 
     <div class="page-head">
         <h1>Tableau de bord</h1>
-        <a class="btn btn-primary" href="/?r=add_school">+ Ajouter une Nouvelle École</a>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a class="btn btn-primary" href="/?r=add_school">+ Ajouter une Nouvelle École</a>
+            <form method="post" class="inline-form" onsubmit="return confirm('Réinitialiser tout le journal financier ? Cette action est irréversible.');">
+                <input type="hidden" name="action" value="reset_revenues">
+                <input class="input input-xs" type="password" name="super_password" placeholder="Mot de passe SUPER_ADMIN" required>
+                <button class="btn btn-outline btn-xs" type="submit">Réinitialiser revenus</button>
+            </form>
+        </div>
     </div>
 
     <!-- 4 Cartes KPI -->
@@ -130,6 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <th>Code</th>
                     <th>Nb Élèves</th>
                     <th>Identifiant Admin</th>
+                    <th>Contact</th>
                     <th>Expiration</th>
                     <th>Statut</th>
                     <th>Actions</th>
@@ -137,7 +170,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 </thead>
                 <tbody>
                 <?php if (empty($etabs)): ?>
-                    <tr><td colspan="8" class="empty">Aucun établissement pour le moment.</td></tr>
+                    <tr><td colspan="9" class="empty">Aucun établissement pour le moment.</td></tr>
                 <?php endif; ?>
                 <?php foreach ($etabs as $e): ?>
                     <?php
@@ -159,6 +192,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <td><code class="code-chip"><?= htmlspecialchars($e['code_court']) ?></code></td>
                         <td><?= (int)$e['nb_eleves'] ?></td>
                         <td><code><?= htmlspecialchars($e['admin_identifiant'] ?? '—') ?></code></td>
+                        <td>
+                            <div class="muted" style="font-size:12px;line-height:1.4;">
+                                <?php if (!empty($e['telephone'])): ?>📞 <?= htmlspecialchars($e['telephone']) ?><br><?php endif; ?>
+                                <?php if (!empty($e['email_contact'])): ?>✉️ <?= htmlspecialchars($e['email_contact']) ?><br><?php endif; ?>
+                                <?php if (!empty($e['ville'])): ?>📍 <?= htmlspecialchars($e['ville']) ?><?php endif; ?>
+                            </div>
+                        </td>
                         <td class="<?= $isExpired ? 'text-danger' : ($isSoon ? 'text-warn' : '') ?>">
                             <?= htmlspecialchars($e['date_expiration']) ?>
                             <?php if ($isSoon): ?><span class="badge badge-warn">Bientôt</span><?php endif; ?>
@@ -188,13 +228,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             <form method="post" class="inline-form">
                                 <input type="hidden" name="action" value="support">
                                 <input type="hidden" name="etab_id" value="<?= (int)$e['id'] ?>">
-                                <button class="btn btn-secondary btn-xs" type="submit">Se connecter en tant qu'Admin</button>
+                                <button class="btn btn-secondary btn-xs" type="submit">Support Admin</button>
                             </form>
 
                             <form method="post" class="inline-form" onsubmit="return confirm('Réinitialiser le mot de passe du directeur ?');">
                                 <input type="hidden" name="action" value="reset_password">
                                 <input type="hidden" name="etab_id" value="<?= (int)$e['id'] ?>">
                                 <button class="btn btn-outline btn-xs" type="submit">Réinitialiser MDP</button>
+                            </form>
+
+                            <form method="post" class="inline-form" onsubmit="return confirm('SUPPRIMER DÉFINITIVEMENT cet établissement et toutes ses données ?');">
+                                <input type="hidden" name="action" value="delete_etab">
+                                <input type="hidden" name="etab_id" value="<?= (int)$e['id'] ?>">
+                                <input class="input input-xs" type="password" name="super_password" placeholder="Mot de passe SUPER_ADMIN" required>
+                                <button class="btn btn-outline btn-xs" style="color:#b91c1c;border-color:#fecaca;" type="submit">Supprimer</button>
                             </form>
                         </td>
                     </tr>

@@ -7,6 +7,55 @@ declare(strict_types=1);
 require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/Auth.php';
 
+// ============================================================
+// UTILITAIRES AFFICHAGE CONFIDENTIEL (MODE SUPPORT)
+// ============================================================
+
+function mask_money(float|int $amount, bool $supportMode): string
+{
+    if ($supportMode) {
+        return '•••••• Ar';
+    }
+    return number_format((float)$amount, 0, ',', ' ') . ' Ar';
+}
+
+function mask_text(?string $text, bool $supportMode, int $keep = 0): string
+{
+    if ($text === null || $text === '') return '—';
+    if (!$supportMode) return $text;
+    if ($keep <= 0) return '••••••';
+    return mb_substr($text, 0, $keep) . '••••';
+}
+
+// ============================================================
+// UPLOAD LOGO / CACHET PAR FICHIER
+// ============================================================
+
+function etab_upload_image(array $file, string $subdir = 'logos'): ?string
+{
+    if (empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
+        return null;
+    }
+    $allowed = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'];
+    $mime = mime_content_type($file['tmp_name']);
+    if (!isset($allowed[$mime])) {
+        return null;
+    }
+    $dir = dirname(__DIR__) . '/public/uploads/' . $subdir;
+    if (!is_dir($dir)) {
+        mkdir($dir, 0775, true);
+    }
+    $filename = $subdir . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $allowed[$mime];
+    if (move_uploaded_file($file['tmp_name'], $dir . '/' . $filename)) {
+        return '/public/uploads/' . $subdir . '/' . $filename;
+    }
+    return null;
+}
+
+// ============================================================
+// LECTURE / CRÉATION / MISE À JOUR DES ÉTABLISSEMENTS
+// ============================================================
+
 function etab_all(): array
 {
     $pdo = db();
@@ -58,8 +107,10 @@ function etab_create(array $data): array
     }
 
     $stmt = $pdo->prepare("
-        INSERT INTO etablissements (nom, code_court, logo_url, statut, date_expiration, message_suspension, ville, quartier, telephone, created_at, updated_at)
-        VALUES (?, ?, ?, 'ACTIF', ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO etablissements (
+            nom, code_court, logo_url, statut, date_expiration, message_suspension,
+            ville, quartier, telephone, email_contact, adresse_contact, created_at, updated_at
+        ) VALUES (?, ?, ?, 'ACTIF', ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ");
     $stmt->execute([
         trim($data['nom']),
@@ -70,6 +121,8 @@ function etab_create(array $data): array
         $data['ville'] ?? null,
         $data['quartier'] ?? null,
         $data['telephone'] ?? null,
+        $data['email_contact'] ?? null,
+        $data['adresse_contact'] ?? null,
         $now,
         $now,
     ]);
@@ -180,21 +233,83 @@ function etab_update_infos(int $etabId, array $data): void
     $etab = etab_find($etabId);
     if (!$etab) return;
 
-    $stmt = $pdo->prepare("UPDATE etablissements SET nom = ?, logo_url = ?, ville = ?, quartier = ?, telephone = ?, updated_at = ? WHERE id = ?");
+    $stmt = $pdo->prepare("
+        UPDATE etablissements
+        SET nom = ?, logo_url = ?, cachet_url = ?, ville = ?, quartier = ?, telephone = ?,
+            email_contact = ?, adresse_contact = ?, updated_at = ?
+        WHERE id = ?
+    ");
     $stmt->execute([
         trim($data['nom'] ?? $etab['nom']),
         $data['logo_url'] ?? $etab['logo_url'],
+        $data['cachet_url'] ?? ($etab['cachet_url'] ?? null),
         $data['ville'] ?? $etab['ville'],
         $data['quartier'] ?? $etab['quartier'],
         $data['telephone'] ?? $etab['telephone'],
+        $data['email_contact'] ?? ($etab['email_contact'] ?? null),
+        $data['adresse_contact'] ?? ($etab['adresse_contact'] ?? null),
         date('Y-m-d H:i:s'),
         $etabId,
     ]);
 }
 
-/**
- * Statistiques pour les 4 cartes KPI du tableau de bord.
- */
+// ============================================================
+// SUPPRESSION ET RÉINITIALISATION PROTÉGÉES (MOT DE PASSE SUPER_ADMIN)
+// ============================================================
+
+function etab_verify_super_admin_password(string $password, int $superAdminId): bool
+{
+    $pdo = db();
+    $stmt = $pdo->prepare("SELECT password_hash FROM users WHERE id = ? AND role = 'SUPER_ADMIN' LIMIT 1");
+    $stmt->execute([$superAdminId]);
+    $hash = $stmt->fetchColumn();
+    return $hash && password_verify($password, $hash);
+}
+
+function etab_delete_with_password(int $etabId, string $superAdminPassword, int $superAdminId): bool
+{
+    if (!etab_verify_super_admin_password($superAdminPassword, $superAdminId)) {
+        return false;
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        // Supprimer d'abord les tables dépendantes
+        $tables = [
+            'notifications', 'justifications_absences', 'cours_annules', 'documents',
+            'publications', 'notes', 'ecolages', 'absences', 'pointage_profs',
+            'emploi_du_temps', 'matieres', 'eleves', 'classes', 'transactions',
+            'support_sessions', 'audit_logs'
+        ];
+        foreach ($tables as $t) {
+            $pdo->prepare("DELETE FROM $t WHERE etablissement_id = ?")->execute([$etabId]);
+        }
+        $pdo->prepare("DELETE FROM users WHERE etablissement_id = ?")->execute([$etabId]);
+        $pdo->prepare("DELETE FROM etablissements WHERE id = ?")->execute([$etabId]);
+
+        $pdo->commit();
+        return true;
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        return false;
+    }
+}
+
+function etab_reset_revenues_with_password(string $superAdminPassword, int $superAdminId): bool
+{
+    if (!etab_verify_super_admin_password($superAdminPassword, $superAdminId)) {
+        return false;
+    }
+    $pdo = db();
+    $pdo->exec("DELETE FROM transactions");
+    return true;
+}
+
+// ============================================================
+// STATISTIQUES TABLEAU DE BORD
+// ============================================================
+
 function etab_stats(): array
 {
     $pdo = db();

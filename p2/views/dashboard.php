@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../app/Auth2.php';
 require_once __DIR__ . '/../app/Ecole.php';
+require_once __DIR__ . '/../../app/Support.php';
+require_once __DIR__ . '/../../app/Etablissement.php';
 
 $user = auth2_require();
 $etabId = (int)$user['etablissement_id'];
@@ -11,6 +13,8 @@ $role = $user['role'];
 $etab = auth2_etablissement($etabId);
 $stats = ecole_stats($etabId, $role);
 $announcement = auth2_global_announcement();
+
+$supportActive = function_exists('support_is_active') && support_is_active();
 
 $logo = $etab['logo_url'] ?? '';
 $nomEcole = $etab['nom'] ?? 'École';
@@ -35,16 +39,26 @@ $codeEcole = $etab['code_court'] ?? '';
         </div>
         <nav class="sidebar-nav">
             <a class="side-link active" href="index.php?r=dashboard">Tableau de bord</a>
+
             <?php if (in_array($role, ['ADM','CP'], true)): ?>
                 <a class="side-link" href="index.php?r=eleves">Élèves & Inscriptions</a>
+                <a class="side-link" href="index.php?r=import_eleves">Import Excel / CSV</a>
                 <a class="side-link" href="index.php?r=ecolages">Écolages</a>
             <?php endif; ?>
+
+            <?php if (in_array($role, ['ADM','SP','SC'], true)): ?>
+                <a class="side-link" href="index.php?r=publications">Publications d'infos</a>
+            <?php endif; ?>
+
             <?php if (in_array($role, ['ADM','SP'], true)): ?>
                 <a class="side-link" href="index.php?r=surveillance">Surveillance & Pointage</a>
+                <a class="side-link" href="index.php?r=justifications">Justifications d'absence</a>
             <?php endif; ?>
+
             <?php if (in_array($role, ['ADM','SC'], true)): ?>
                 <a class="side-link" href="index.php?r=notes">Notes & Bulletins</a>
             <?php endif; ?>
+
             <?php if ($role === 'ADM'): ?>
                 <a class="side-link" href="index.php?r=parametres">Paramètres & Personnel</a>
             <?php endif; ?>
@@ -68,6 +82,12 @@ $codeEcole = $etab['code_court'] ?? '';
         </header>
 
         <main class="container">
+            <?php if ($supportActive): ?>
+                <div class="alert alert-banner" style="background:#1d4ed8;color:#fff;border-color:#1d4ed8;">
+                    <strong>MODE SUPPORT ACTIVÉ</strong> — Vous êtes connecté en tant qu'administrateur de secours. Les montants et noms sont masqués par confidentialité.
+                </div>
+            <?php endif; ?>
+
             <?php if ($announcement): ?>
                 <div class="alert alert-banner"><strong>Annonce :</strong> <?= htmlspecialchars($announcement) ?></div>
             <?php endif; ?>
@@ -86,8 +106,8 @@ $codeEcole = $etab['code_court'] ?? '';
                 <?php if (in_array($role, ['ADM','CP'], true)): ?>
                     <div class="kpi-card">
                         <div class="kpi-label">Écolages encaissés</div>
-                        <div class="kpi-value"><?= number_format($stats['encaisse_mois'], 0, ',', ' ') ?> Ar</div>
-                        <div class="kpi-sub">Aujourd'hui : <?= number_format($stats['encaisse_jour'], 0, ',', ' ') ?> Ar</div>
+                        <div class="kpi-value"><?= $supportActive ? '•••••• Ar' : number_format($stats['encaisse_mois'], 0, ',', ' ') . ' Ar' ?></div>
+                        <div class="kpi-sub">Aujourd'hui : <?= $supportActive ? '•••••• Ar' : number_format($stats['encaisse_jour'], 0, ',', ' ') . ' Ar' ?></div>
                     </div>
                 <?php endif; ?>
 
@@ -96,15 +116,27 @@ $codeEcole = $etab['code_court'] ?? '';
                     <div class="kpi-value"><?= number_format($stats['absences_jour']) ?></div>
                     <div class="kpi-sub">Saisies du jour</div>
                 </div>
+
+                <div class="kpi-card">
+                    <div class="kpi-label">Enseignants</div>
+                    <div class="kpi-value"><?= number_format($stats['nb_profs'] ?? 0) ?></div>
+                    <div class="kpi-sub">Comptes PRF actifs</div>
+                </div>
             </section>
 
             <div class="quick-actions">
                 <?php if (in_array($role, ['ADM','CP'], true)): ?>
                     <a class="btn btn-primary" href="index.php?r=eleves">+ Nouvel Élève</a>
+                    <a class="btn btn-outline" href="index.php?r=import_eleves">Import Excel / CSV</a>
                     <a class="btn btn-dark" href="index.php?r=ecolages">Encaisser un Écolage</a>
                 <?php endif; ?>
+
                 <?php if (in_array($role, ['ADM','SC'], true)): ?>
-                    <a class="btn btn-outline" href="index.php?r=notes">Imprimer Bulletins</a>
+                    <a class="btn btn-outline" href="index.php?r=notes">Notes & Bulletins</a>
+                <?php endif; ?>
+
+                <?php if (in_array($role, ['ADM','SP','SC'], true)): ?>
+                    <a class="btn btn-outline" href="index.php?r=publications">Publier une info</a>
                 <?php endif; ?>
             </div>
         </main>

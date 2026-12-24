@@ -1,4 +1,4 @@
-/* public/style.css — Style minimaliste et élégant */
+/* public/style.css — Style minimaliste, élégant et adapté à tous les appareils (P3) */
 
 :root {
     --bg: #f6f7f9;
@@ -153,7 +153,7 @@ body {
 
 /* ---------- Layout ---------- */
 .container { max-width: 1280px; margin: 0 auto; padding: 28px 24px 60px; }
-.page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+.page-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; flex-wrap: wrap; gap: 10px; }
 .page-head h1 { font-size: 24px; font-weight: 700; }
 
 /* ---------- KPI ---------- */
@@ -190,7 +190,7 @@ body {
 .form-card h2 { margin-top: 8px; }
 
 /* ---------- Tables ---------- */
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .table th {
     text-align: left;
@@ -236,7 +236,7 @@ body {
 .text-warn { color: var(--warning); font-weight: 600; }
 
 .actions-cell { display: flex; flex-wrap: wrap; gap: 6px; }
-.inline-form { display: inline-flex; align-items: center; gap: 4px; }
+.inline-form { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 
 /* ---------- Settings ---------- */
 .two-col { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }
@@ -258,14 +258,74 @@ body {
 .recap-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .muted { color: var(--muted); font-size: 13px; }
 
+/* ---------- Bannière d'installation PWA ---------- */
+#pwa-install-banner {
+    display: none;
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #111827;
+    color: #fff;
+    padding: 12px 18px;
+    border-radius: 999px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.25);
+    font-size: 13px;
+    z-index: 9999;
+    align-items: center;
+    gap: 12px;
+    max-width: calc(100% - 32px);
+}
+#pwa-install-banner button {
+    background: var(--primary);
+    color: #fff;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 12px;
+}
+#pwa-install-banner .close-x {
+    background: transparent;
+    color: #9ca3af;
+    padding: 4px 8px;
+    font-size: 14px;
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1024px) {
     .kpi-grid { grid-template-columns: repeat(2, 1fr); }
     .two-col, .security-grid { grid-template-columns: 1fr; }
 }
-@media (max-width: 640px) {
-    .kpi-grid, .form-grid, .recap-grid { grid-template-columns: 1fr; }
-    .topbar { padding: 0 12px; }
-    .topbar-nav { display: none; }
-    .container { padding: 16px; }
+
+@media (max-width: 768px) {
+    .topbar {
+        padding: 0 12px;
+        height: 56px;
+    }
+    .topbar-nav {
+        display: none; /* On masque la nav horizontale sur mobile (on garde le bouton retour) */
+    }
+    .container { padding: 16px 12px 40px; }
+    .page-head h1 { font-size: 20px; }
+    .card { padding: 16px; }
+    .kpi-value { font-size: 24px; }
+    .table th, .table td { padding: 8px; }
+    .form-grid, .recap-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 480px) {
+    .kpi-grid { grid-template-columns: 1fr; }
+    .auth-card { padding: 24px 18px; }
+    .btn { padding: 9px 12px; font-size: 13px; }
+    .topbar-right .user-chip { display: none; } /* On masque l'identifiant sur très petit écran */
+}
+
+/* ---------- Impression (PDF) ---------- */
+@media print {
+    .topbar, .actions-cell, .no-print, #pwa-install-banner { display: none !important; }
+    body { background: #fff; }
+    .container { padding: 0; max-width: 100%; }
+    .card { box-shadow: none; border: 1px solid #ddd; }
 }

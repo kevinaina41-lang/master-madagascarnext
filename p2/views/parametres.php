@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../app/Auth2.php';
 require_once __DIR__ . '/../app/Ecole.php';
+require_once __DIR__ . '/../../app/Support.php';
+require_once __DIR__ . '/../../app/Etablissement.php';
 
 $user = auth2_require();
 if ($user['role'] !== 'ADM') {
@@ -13,6 +15,7 @@ if ($user['role'] !== 'ADM') {
 
 $etabId = (int)$user['etablissement_id'];
 $etab = auth2_etablissement($etabId);
+$supportActive = function_exists('support_is_active') && support_is_active();
 
 $flash = $_SESSION['p2_flash'] ?? null;
 unset($_SESSION['p2_flash']);
@@ -21,16 +24,42 @@ unset($_SESSION['p2_new_account']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
+
     if ($action === 'add_classe') {
         ecole_creer_classe($etabId, $_POST['nom'] ?? '', (int)($_POST['frais_mensuel'] ?? 0));
         $_SESSION['p2_flash'] = ['type' => 'success', 'msg' => 'Classe créée.'];
         header('Location: index.php?r=parametres');
         exit;
     }
+
     if ($action === 'add_personnel') {
         $res = ecole_creer_compte_personnel($etabId, $_POST['role'] ?? 'CP', $_POST['nom'] ?? '');
         $_SESSION['p2_new_account'] = $res;
         $_SESSION['p2_flash'] = ['type' => 'success', 'msg' => 'Compte créé : ' . $res['identifiant']];
+        header('Location: index.php?r=parametres');
+        exit;
+    }
+
+    if ($action === 'upload_cachet') {
+        $url = etab_upload_image($_FILES['cachet_file'] ?? [], 'cachets');
+        if ($url) {
+            etab_update_infos($etabId, ['cachet_url' => $url]);
+            $_SESSION['p2_flash'] = ['type' => 'success', 'msg' => 'Cachet numérique enregistré.'];
+        } else {
+            $_SESSION['p2_flash'] = ['type' => 'error', 'msg' => 'Format d\'image invalide (PNG/JPG/WEBP attendu).'];
+        }
+        header('Location: index.php?r=parametres');
+        exit;
+    }
+
+    if ($action === 'upload_logo') {
+        $url = etab_upload_image($_FILES['logo_file'] ?? [], 'logos');
+        if ($url) {
+            etab_update_infos($etabId, ['logo_url' => $url]);
+            $_SESSION['p2_flash'] = ['type' => 'success', 'msg' => 'Logo de l\'école mis à jour.'];
+        } else {
+            $_SESSION['p2_flash'] = ['type' => 'error', 'msg' => 'Format d\'image invalide.'];
+        }
         header('Location: index.php?r=parametres');
         exit;
     }
@@ -39,6 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $classes = ecole_classes($etabId);
 $personnel = ecole_personnel($etabId);
 $logo = $etab['logo_url'] ?? '';
+$cachet = $etab['cachet_url'] ?? '';
 $nomEcole = $etab['nom'] ?? 'École';
 ?>
 <!DOCTYPE html>
@@ -70,8 +100,14 @@ $nomEcole = $etab['nom'] ?? 'École';
         </header>
 
         <main class="container">
+            <?php if ($supportActive): ?>
+                <div class="alert alert-banner" style="background:#1d4ed8;color:#fff;border-color:#1d4ed8;">
+                    <strong>MODE SUPPORT</strong> — Les noms sont masqués.
+                </div>
+            <?php endif; ?>
+
             <?php if ($flash): ?>
-                <div class="alert alert-success"><?= htmlspecialchars($flash['msg']) ?></div>
+                <div class="alert alert-<?= $flash['type'] === 'error' ? 'error' : 'success' ?>"><?= htmlspecialchars($flash['msg']) ?></div>
             <?php endif; ?>
 
             <?php if ($newAccount): ?>
@@ -79,6 +115,34 @@ $nomEcole = $etab['nom'] ?? 'École';
                     Compte généré : <strong><?= htmlspecialchars($newAccount['identifiant']) ?></strong> · Mot de passe : <strong><?= htmlspecialchars($newAccount['password']) ?></strong>
                 </div>
             <?php endif; ?>
+
+            <div class="two-col">
+                <div class="card">
+                    <h2>Logo de l'école</h2>
+                    <?php if ($logo): ?><img src="<?= htmlspecialchars($logo) ?>" style="max-width:120px;max-height:80px;margin-bottom:10px;"><?php endif; ?>
+                    <form method="post" enctype="multipart/form-data" class="form">
+                        <input type="hidden" name="action" value="upload_logo">
+                        <div class="field">
+                            <label class="label">Changer le logo (PNG / JPG)</label>
+                            <input class="input" type="file" name="logo_file" accept="image/png,image/jpeg,image/webp" required>
+                        </div>
+                        <div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Enregistrer le logo</button></div>
+                    </form>
+                </div>
+
+                <div class="card">
+                    <h2>Cachet numérique (bulletins & reçus)</h2>
+                    <?php if ($cachet): ?><img src="<?= htmlspecialchars($cachet) ?>" style="max-width:120px;max-height:80px;margin-bottom:10px;"><?php endif; ?>
+                    <form method="post" enctype="multipart/form-data" class="form">
+                        <input type="hidden" name="action" value="upload_cachet">
+                        <div class="field">
+                            <label class="label">Changer le cachet (PNG / JPG)</label>
+                            <input class="input" type="file" name="cachet_file" accept="image/png,image/jpeg,image/webp" required>
+                        </div>
+                        <div class="form-actions"><button class="btn btn-primary btn-sm" type="submit">Enregistrer le cachet</button></div>
+                    </form>
+                </div>
+            </div>
 
             <div class="card">
                 <h2>Configuration Académique — Classes</h2>
@@ -126,7 +190,7 @@ $nomEcole = $etab['nom'] ?? 'École';
                         <?php foreach ($personnel as $p): ?>
                             <tr>
                                 <td><code><?= htmlspecialchars($p['identifiant']) ?></code></td>
-                                <td><?= htmlspecialchars($p['nom']) ?></td>
+                                <td><?= mask_text($p['nom'], $supportActive) ?></td>
                                 <td><span class="badge badge-neutral"><?= htmlspecialchars($p['role']) ?></span></td>
                             </tr>
                         <?php endforeach; ?>

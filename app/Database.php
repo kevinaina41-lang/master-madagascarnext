@@ -140,7 +140,7 @@ function db_init_schema(PDO $pdo): void
         );
     ");
 
-    // Réglages globaux (message de suspension par défaut, etc.)
+    // Réglages globaux
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS settings (
             cle TEXT PRIMARY KEY,
@@ -148,15 +148,13 @@ function db_init_schema(PDO $pdo): void
         );
     ");
 
-    // Valeur par défaut du message de suspension
     $stmt = $pdo->prepare("INSERT OR IGNORE INTO settings (cle, valeur) VALUES ('message_suspension_global', ?)");
     $stmt->execute(["Votre établissement est temporairement suspendu. Veuillez contacter l'administration."]);
 
     // ============================================================
-    // TABLES PLATEFORME 2 (Espace Administration École)
+    // TABLES PLATEFORME 2
     // ============================================================
 
-    // Enrichissement de la table classes (frais mensuel)
     $cols = $pdo->query("PRAGMA table_info(classes)")->fetchAll();
     $hasFrais = false;
     foreach ($cols as $c) {
@@ -166,38 +164,25 @@ function db_init_schema(PDO $pdo): void
         $pdo->exec("ALTER TABLE classes ADD COLUMN frais_mensuel INTEGER NOT NULL DEFAULT 0");
     }
 
-    // Enrichissement de la table eleves
     $colsEl = $pdo->query("PRAGMA table_info(eleves)")->fetchAll();
     $existingCols = array_column($colsEl, 'name');
-    if (!in_array('date_naissance', $existingCols)) {
-        $pdo->exec("ALTER TABLE eleves ADD COLUMN date_naissance TEXT");
-    }
-    if (!in_array('sexe', $existingCols)) {
-        $pdo->exec("ALTER TABLE eleves ADD COLUMN sexe TEXT");
-    }
-    if (!in_array('classe_id', $existingCols)) {
-        $pdo->exec("ALTER TABLE eleves ADD COLUMN classe_id INTEGER");
-    }
-    if (!in_array('identifiant_eleve', $existingCols)) {
-        $pdo->exec("ALTER TABLE eleves ADD COLUMN identifiant_eleve TEXT");
-    }
-    if (!in_array('pin_eleve', $existingCols)) {
-        $pdo->exec("ALTER TABLE eleves ADD COLUMN pin_eleve TEXT");
-    }
-    if (!in_array('identifiant_parent', $existingCols)) {
-        $pdo->exec("ALTER TABLE eleves ADD COLUMN identifiant_parent TEXT");
-    }
-    if (!in_array('pin_parent', $existingCols)) {
-        $pdo->exec("ALTER TABLE eleves ADD COLUMN pin_parent TEXT");
-    }
-    if (!in_array('adresse', $existingCols)) {
-        $pdo->exec("ALTER TABLE eleves ADD COLUMN adresse TEXT");
-    }
-    if (!in_array('contact_proche', $existingCols)) {
-        $pdo->exec("ALTER TABLE eleves ADD COLUMN contact_proche TEXT");
+    $addEleveCols = [
+        'date_naissance' => 'TEXT',
+        'sexe' => 'TEXT',
+        'classe_id' => 'INTEGER',
+        'identifiant_eleve' => 'TEXT',
+        'pin_eleve' => 'TEXT',
+        'identifiant_parent' => 'TEXT',
+        'pin_parent' => 'TEXT',
+        'adresse' => 'TEXT',
+        'contact_proche' => 'TEXT',
+    ];
+    foreach ($addEleveCols as $col => $type) {
+        if (!in_array($col, $existingCols)) {
+            $pdo->exec("ALTER TABLE eleves ADD COLUMN $col $type");
+        }
     }
 
-    // Matières
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS matieres (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -210,7 +195,6 @@ function db_init_schema(PDO $pdo): void
         );
     ");
 
-    // Écolages (paiements mensuels)
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS ecolages (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -229,7 +213,6 @@ function db_init_schema(PDO $pdo): void
         );
     ");
 
-    // Notes
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS notes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -246,7 +229,6 @@ function db_init_schema(PDO $pdo): void
         );
     ");
 
-    // Absences et retards élèves
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS absences (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -261,7 +243,6 @@ function db_init_schema(PDO $pdo): void
         );
     ");
 
-    // Pointage des enseignants
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS pointage_profs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -276,7 +257,6 @@ function db_init_schema(PDO $pdo): void
         );
     ");
 
-    // Emploi du temps
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS emploi_du_temps (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -292,7 +272,6 @@ function db_init_schema(PDO $pdo): void
         );
     ");
 
-    // Journal d'audit (anti-fraude)
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS audit_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -304,10 +283,141 @@ function db_init_schema(PDO $pdo): void
         );
     ");
 
-    // Cachet numérique de l'école
-    $colsEtab = $pdo->query("PRAGMA table_info(etablissements)")->fetchAll();
-    $existingEtabCols = array_column($colsEtab, 'name');
-    if (!in_array('cachet_url', $existingEtabCols)) {
+    // ============================================================
+    // AJUSTEMENTS PLATEFORME 3
+    // ============================================================
+
+    // Contacts de l'établissement (carnet de contacts)
+    $colsEtab3 = $pdo->query("PRAGMA table_info(etablissements)")->fetchAll();
+    $etabCols3 = array_column($colsEtab3, 'name');
+    if (!in_array('cachet_url', $etabCols3)) {
         $pdo->exec("ALTER TABLE etablissements ADD COLUMN cachet_url TEXT");
     }
+    if (!in_array('email_contact', $etabCols3)) {
+        $pdo->exec("ALTER TABLE etablissements ADD COLUMN email_contact TEXT");
+    }
+    if (!in_array('adresse_contact', $etabCols3)) {
+        $pdo->exec("ALTER TABLE etablissements ADD COLUMN adresse_contact TEXT");
+    }
+
+    // Mode support (masquage des données confidentielles)
+    $colsUsers3 = $pdo->query("PRAGMA table_info(users)")->fetchAll();
+    $userCols3 = array_column($colsUsers3, 'name');
+    if (!in_array('mode_support', $userCols3)) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN mode_support INTEGER NOT NULL DEFAULT 0");
+    }
+
+    // ============================================================
+    // TABLES POUR LES AMÉLIORATIONS DES PLATEFORMES 1 ET 2
+    // ============================================================
+
+    // Publication d'informations filtrées (destinataires + classes)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS publications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            auteur_id INTEGER,
+            titre TEXT NOT NULL,
+            contenu TEXT NOT NULL,
+            destinataires TEXT NOT NULL DEFAULT 'TOUS',
+            classes_ids TEXT,
+            cible_parent_only INTEGER NOT NULL DEFAULT 0,
+            piece_jointe_url TEXT,
+            publie_le TEXT NOT NULL,
+            FOREIGN KEY (etablissement_id) REFERENCES etablissements(id)
+        );
+    ");
+
+    // Justification des absences (soumise par élève/parent, validée par le prof)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS justifications_absences (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            absence_id INTEGER NOT NULL,
+            soumise_par TEXT NOT NULL,
+            motif TEXT NOT NULL,
+            statut TEXT NOT NULL DEFAULT 'EN_ATTENTE',
+            traitee_par INTEGER,
+            traitee_le TEXT,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (etablissement_id) REFERENCES etablissements(id),
+            FOREIGN KEY (absence_id) REFERENCES absences(id)
+        );
+    ");
+
+    // Cours annulés par les profs
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS cours_annules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            emploi_du_temps_id INTEGER,
+            prof_identifiant TEXT NOT NULL,
+            date_cours TEXT NOT NULL,
+            motif TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (etablissement_id) REFERENCES etablissements(id)
+        );
+    ");
+
+    // Documents déposés (certificats admin, sujets profs)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS documents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            titre TEXT NOT NULL,
+            fichier_url TEXT NOT NULL,
+            type_document TEXT NOT NULL DEFAULT 'SCOLAIRE',
+            visible_pour TEXT NOT NULL DEFAULT 'TOUS',
+            classe_id INTEGER,
+            eleve_id INTEGER,
+            depose_par INTEGER,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (etablissement_id) REFERENCES etablissements(id)
+        );
+    ");
+
+    // Périodes / semestres pour les bulletins
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS periodes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            nom TEXT NOT NULL,
+            annee_scolaire TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (etablissement_id) REFERENCES etablissements(id)
+        );
+    ");
+
+    // Notes avec période et publication (ajout de colonnes à notes)
+    $colsNotes = $pdo->query("PRAGMA table_info(notes)")->fetchAll();
+    $noteCols = array_column($colsNotes, 'name');
+    if (!in_array('periode_id', $noteCols)) {
+        $pdo->exec("ALTER TABLE notes ADD COLUMN periode_id INTEGER");
+    }
+    if (!in_array('publie', $noteCols)) {
+        $pdo->exec("ALTER TABLE notes ADD COLUMN publie INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!in_array('publie_par', $noteCols)) {
+        $pdo->exec("ALTER TABLE notes ADD COLUMN publie_par INTEGER");
+    }
+    if (!in_array('date_publication', $noteCols)) {
+        $pdo->exec("ALTER TABLE notes ADD COLUMN date_publication TEXT");
+    }
+    if (!in_array('appreciation', $noteCols)) {
+        $pdo->exec("ALTER TABLE notes ADD COLUMN appreciation TEXT");
+    }
+
+    // Notifications internes (badge "2" sur le menu)
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            etablissement_id INTEGER NOT NULL,
+            destinataire_type TEXT NOT NULL,
+            destinataire_id INTEGER,
+            message TEXT NOT NULL,
+            lien TEXT,
+            lu INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+    ");
 }
